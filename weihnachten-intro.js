@@ -361,8 +361,83 @@ const XmasMusic = (function () {
       }
       Pre.lobby = loop;
       return X.render(T.end + 3.6, () => score(LEAD));
-    }).then(r => { Pre.intro = r; });
+    }).then(r => {
+      Pre.intro = r;
+      // Zwischenmusik (Auflösung, Zwischenstand): ebenfalls als nahtlose Schleife
+      const CYC = VQ * 4 * VROOTS.length, TAIL = 3;
+      return X.render(CYC + TAIL + 0.1, () => betweenScore(0.05)).then(b => { Pre.between = wrapLoop(b, 0.05, CYC); });
+    }).then(() => X.render(FAN_LEN, () => fanfareScore(0.05))).then(r => { Pre.fanfare = r; });
   }
+  // Nachhall vom Ende an den Anfang legen, damit die Schleife ohne Naht weiterläuft
+  function wrapLoop(r, start, cyc) {
+    const sr = r.sampleRate, off = Math.round(start * sr), len = Math.round(cyc * sr);
+    const loop = new AudioBuffer({ numberOfChannels: 2, length: len, sampleRate: sr });
+    for (let ch = 0; ch < 2; ch++) {
+      const a = r.getChannelData(ch), b = loop.getChannelData(ch);
+      for (let i = 0; i < len; i++) b[i] = a[i + off] + (i + off + len < a.length ? a[i + off + len] : 0);
+    }
+    return loop;
+  }
+
+  // ---- Zwischenmusik: Strophe von „Jingle Bells“ („Dashing through the snow“), ruhiger gesetzt ----
+  // Harfe + leises Glockenspiel, Pizzicato-Bass, Streicher-Teppich, Schellen nur auf 2 und 4.
+  // Leiser als im Warteraum, weil bei Auflösung und Zwischenstand geredet wird. [Ton, Viertel]
+  const VQ = 0.5;   // eine Viertel bei 120 BPM
+  const V = [[67,1],[76,1],[74,1],[72,1], [67,3],[67,.5],[67,.5], [67,1],[76,1],[74,1],[72,1], [69,4],
+             [69,1],[77,1],[76,1],[74,1], [71,4], [79,1],[79,1],[77,1],[74,1], [76,4],
+             [67,1],[76,1],[74,1],[72,1], [67,4], [67,1],[76,1],[74,1],[72,1], [69,3],[69,1],
+             [69,1],[77,1],[76,1],[74,1], [79,1],[79,1],[79,1],[79,1], [81,1],[79,1],[77,1],[74,1], [72,4]];
+  const VROOTS = [36,36,36,41, 41,43,43,36, 36,36,36,41, 41,38,43,36];
+  function betweenScore(t0) {
+    let t = t0;
+    for (const [m, l] of V) { X.pluck(m, t, 0.09, 1.6); X.glock(m + 12, t, 0.026); t += l * VQ; }
+    VROOTS.forEach((r, bar) => {
+      const tb = t0 + bar * 4 * VQ;
+      X.strings(PAD[r], tb, 4 * VQ, 0.011, 0.5);
+      X.pluck(r, tb, 0.15, 1.8); X.pluck(r + 7, tb + 2 * VQ, 0.13, 1.8);
+      [1, 3].forEach(b => { CH[r].forEach(m => X.pluck(m - 12, tb + b * VQ, 0.028, 1)); X.sleigh(tb + b * VQ, 0.28); });
+    });
+  }
+
+  // ---- Weihnachts-Tusch bei der Siegerehrung (wenn kein eigener Siegersong gewählt ist) ----
+  // „Jingle bells, jingle bells, jingle all the way“ mit Bläsern und Glocken, dann großer Schlussakkord
+  const FE = 0.14, FAN_LEN = 24 * FE + 3.6;
+  function fanfareScore(t0) {
+    let t = t0;
+    for (const [m, l] of A) { X.glock(m + 12, t, 0.07); X.brass([m, m - 12], t, l * FE * 0.9, 0.034); X.pluck(m, t, 0.1, 1); t += l * FE; }
+    for (let k = 0; k < 6; k++) X.timp(k % 2 ? 43 : 36, t0 + k * 4 * FE, 0.22, 0.6);
+    const f = t0 + 24 * FE;
+    X.timp(36, f, 0.5, 2.5); X.crash(f, 2.6, 0.1);
+    X.brass([48, 55, 60, 64, 67, 72], f, 2.2, 0.04);
+    X.strings([48, 55, 64, 72], f, 2.2, 0.03, 0.05);
+    X.choir([60, 64, 67, 72], f, 2.2, 0.14, 0.1);
+    X.gliss(f, [...X.CMAJ, 96], 0.03, 0.07);
+    X.shimmer(f + 0.3, 12, 0.03);
+  }
+  const origFanfare = Sound.fanfare.bind(Sound);
+  Sound.fanfare = function () {
+    if (!(Pre.fanfare && this.on && this.ctx)) return origFanfare();
+    const s = this.ctx.createBufferSource(); s.buffer = Pre.fanfare; s.connect(this.ctx.destination); s.start();
+  };
+
+  // Auflösung und Zwischenstand: Zwischenmusik statt Stille (außer im Editor ist eine eigene MP3 gewählt).
+  // Sie macht nach jeder Frage dort weiter, wo sie aufgehört hat.
+  let betweenAt = 0;
+  const origPhase = Sound.phaseMusic.bind(Sound);
+  Sound.phaseMusic = function (phase) {
+    const own = typeof OwnMusic !== 'undefined' && OwnMusic.ready;
+    if ((phase === 'reveal' || phase === 'leaderboard') && Pre.between && !own) {
+      if (this.cur === 'xbetween' && this.music) return;   // läuft schon
+      this.stopMusic(); this.cur = 'xbetween';
+      if (!this.on || !this.ctx) return;
+      const from = betweenAt % Pre.between.duration, t0 = this.ctx.currentTime;
+      playBuf(Pre.between, true, from);
+      const mus = this.music, stop = mus.pause;
+      mus.pause = function () { betweenAt = from + (Sound.ctx.currentTime - t0); stop.call(mus); };
+      return;
+    }
+    return origPhase(phase);
+  };
   // Warteraum-Musik: fertige Schleife statt Live-Erzeugung, sobald sie berechnet ist
   const origStart = Sound.startMusic.bind(Sound);
   Sound.startMusic = function (kind = 'question', fixed) {

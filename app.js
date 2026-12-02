@@ -905,12 +905,14 @@ const IntroMusic = makeOwnMusic('introsound', 'Der Intro-Sound', false);
 // play() → true (läuft), false (kein Song gespeichert), null (inzwischen gestoppt).
 // onEnd(false) = Song ließ sich nicht abspielen, onEnd(true) = zu Ende gelaufen.
 const Winner = {
+  // Weihnachtsversion: eigener Speicherplatz, damit nicht der Siegersong der Haupt-Version (gleiche github.io-Adresse) kommt
+  key: CFG.xmas ? 'xmas-winner' : 'winner',
   audio: null, url: null, token: 0,
   async play(startSec, onEnd) {
     this.stop();
     const my = this.token;
     let rec = null;
-    try { rec = await SongStore.get('winner'); } catch (e) { /* kein IndexedDB */ }
+    try { rec = await SongStore.get(this.key); } catch (e) { /* kein IndexedDB */ }
     if (my !== this.token) return null;
     if (!rec || !rec.blob) return false;
     this.url = URL.createObjectURL(rec.blob);
@@ -985,7 +987,7 @@ const Host = {
     [OwnMusic, CountMusic, IntroMusic].forEach(m => m.unload());
     document.body.dataset.mood = '';
     const settings = Object.assign({ time: 20, mode: 'schnell', board: true, shuffle: true, sound: true, phoneText: false, namegen: false,
-      winnerStart: 240, showIntro: true, showTitle: '', introStart: 0, introHit: 3, betweenStart: 0, countStart: 0 }, store.get('quiz-host-settings') || {});
+      winnerStart: CFG.xmas ? 0 : 240, showIntro: true, showTitle: '', introStart: 0, introHit: 3, betweenStart: 0, countStart: 0 }, store.get('quiz-host-settings') || {});
     const saveSettings = () => store.set('quiz-host-settings', settings);
     const saved = store.get('quiz-host-text');
     // Die Fragen werden weiter als Text gespeichert (Datei laden/speichern bleibt möglich),
@@ -1170,7 +1172,13 @@ const Host = {
           preview: loopPreview(OwnMusic, 'betweenStart'),
           extra: [h('label', { class: 'inline' }, 'Start bei ', timeInput('betweenStart', 'Ergebnis-Musik Start bei'), ' (Minute:Sekunde)')]
         }),
-        h('div', { class: 'hint-dark' }, 'Die MP3 bleibt nur in diesem Browser auf diesem Laptop – nie zu GitHub hochladen.')] : null] : [
+        mp3Slot({
+          key: Winner.key, title: 'Siegersong bei der Siegerehrung', empty: 'Keiner gewählt – es kommt ein weihnachtlicher Tusch',
+          hint: 'Startet in dem Moment, in dem Platz 1 erscheint.',
+          preview: { start: done => Winner.play(settings.winnerStart, done), stop: () => Winner.stop() },
+          extra: [h('label', { class: 'inline' }, 'Start bei ', timeInput('winnerStart', 'Siegersong Start bei'), ' (Minute:Sekunde)')]
+        }),
+        h('div', { class: 'hint-dark' }, 'Die MP3s bleiben nur in diesem Browser auf diesem Laptop – nie zu GitHub hochladen.')] : null] : [
       h('h2', null, 'Show und Musik'),
       checkbox('showIntro', 'Show-Intro nach „Start“ (Lichtshow mit Logo, dann erst die erste Frage)'),
       h('label', null, 'Name der Show', titleIn),
@@ -1817,8 +1825,8 @@ const Host = {
         if (!(st.phase === 'question' && this.closing)) Sound.phaseMusic(st.phase);
         // Show-Intro und Siegerehrung starten ihren Ton selbst – nach „Ton an“ hier nachholen
         if (st.phase === 'show') Sound.playShow(this.settings.introStart || 0, this.settings.introHit ?? 3, () => {});
-        if (st.phase === 'end' && CLASSIC) Sound.fanfare();
-        else if (st.phase === 'end') Winner.play(this.settings.winnerStart ?? 240, ok => { if (ok === false && Sound.on) Sound.fanfare(); })
+        if (st.phase === 'end' && CLASSIC && !CFG.xmas) Sound.fanfare();
+        else if (st.phase === 'end') Winner.play(this.settings.winnerStart ?? (CFG.xmas ? 0 : 240), ok => { if (ok === false && Sound.on) Sound.fanfare(); })
           .then(ok => { if (ok === false) Sound.fanfare(); });
       }
       soundBtn.replaceChildren(icon(Sound.on ? 'sound' : 'mute'));
@@ -2114,8 +2122,8 @@ const Host = {
       if (el) el.classList.add('show');
       confetti(6000);
       // Siegersong (falls im Editor gewählt) ab der eingestellten Stelle, sonst Fanfare
-      if (Sound.on && CLASSIC) Sound.fanfare();
-      else if (Sound.on) Winner.play(this.settings.winnerStart ?? 240, ok => { if (ok === false && Sound.on) Sound.fanfare(); })
+      if (Sound.on && CLASSIC && !CFG.xmas) Sound.fanfare();   // Weihnachtsversion: Siegersong erlaubt
+      else if (Sound.on) Winner.play(this.settings.winnerStart ?? (CFG.xmas ? 0 : 240), ok => { if (ok === false && Sound.on) Sound.fanfare(); })
         .then(ok => { if (ok === false) Sound.fanfare(); });
     }, 2900);
   },
