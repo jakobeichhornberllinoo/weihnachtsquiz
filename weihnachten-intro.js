@@ -340,10 +340,10 @@ const XmasMusic = (function () {
   // ---- Vorab berechnete Tonspuren (gegen Hacken): Intro und Warteraum-Schleife ----
   const Pre = { intro: null, lobby: null };
   const LEAD = 0.08;   // Vorlauf des ersten Tons, gleich wie früher beim Live-Erzeugen
-  const playBuf = (buf, loop, offset = 0) => {
+  const playBuf = (buf, loop, offset = 0, loopStart = 0, loopEnd = 0) => {
     const c = Sound.ctx;
     Sound.bus = c.createGain(); Sound.bus.gain.value = 1; Sound.bus.connect(c.destination);
-    const src = c.createBufferSource(); src.buffer = buf; src.loop = loop; src.connect(Sound.bus); src.start(c.currentTime, offset);
+    const src = c.createBufferSource(); src.buffer = buf; src.loop = loop; if (loopEnd) { src.loopStart = loopStart; src.loopEnd = loopEnd; } src.connect(Sound.bus); src.start(c.currentTime, offset);
     Sound.music = { pause() { try { src.stop(c.currentTime + 0.5); } catch (e) { /* schon gestoppt */ } clearInterval(tailIv); tailIv = null; } };
   };
   function prerender() {
@@ -363,6 +363,17 @@ const XmasMusic = (function () {
       return X.render(T.end + 3.6, () => score(LEAD));
     }).then(r => {
       Pre.intro = r;
+      // Fragen-Musik: Nachhall vom Ende an den Schleifenanfang (Takt 17) legen
+      const LEN = CBARS * CBAR;
+      return X.render(LEN + 3.1, () => carolScore(0.05)).then(b => {
+        const sr = b.sampleRate, off = Math.round(0.05 * sr), len = Math.round(LEN * sr), ls = Math.round(CLOOP * CBAR * sr);
+        const q = new AudioBuffer({ numberOfChannels: 2, length: len, sampleRate: sr });
+        for (let ch = 0; ch < 2; ch++) { const a = b.getChannelData(ch), o = q.getChannelData(ch);
+          for (let i = 0; i < len; i++) o[i] = a[i + off];
+          for (let i = 0; ls + i < len && i + off + len < a.length; i++) o[ls + i] += a[i + off + len]; }
+        Pre.question = q;
+      });
+    }).then(() => {
       // Zwischenmusik (Auflösung, Zwischenstand): ebenfalls als nahtlose Schleife
       const CYC = VQ * 4 * VROOTS.length, TAIL = 3;
       return X.render(CYC + TAIL + 0.1, () => betweenScore(0.05)).then(b => { Pre.between = wrapLoop(b, 0.05, CYC); });
@@ -397,6 +408,40 @@ const XmasMusic = (function () {
       X.pluck(r, tb, 0.15, 1.8); X.pluck(r + 7, tb + 2 * VQ, 0.13, 1.8);
       [1, 3].forEach(b => { CH[r].forEach(m => X.pluck(m - 12, tb + b * VQ, 0.028, 1)); X.sleigh(tb + b * VQ, 0.28); });
     });
+  }
+
+  // ---- Fragen-Musik: „Carol of the Bells“ (Mykola Leontowytsch, „Schtschedryk“, 1916 – gemeinfrei) ----
+  // Das Vier-Ton-Glockenmotiv b'–a'–b'–g' im 3/4-Takt über der absteigenden Basslinie g–f–es–d.
+  // Steigert sich in vier Stufen à 8 Takte; bei langen Fragen wiederholen sich nur die Stufen 3 und 4.
+  const CQ = 0.32, CBAR = 3 * CQ, CBARS = 32, CLOOP = 16;   // Viertel, Takt, Takte gesamt, Schleife ab Takt 17
+  const CBASS = [43, 41, 39, 38];
+  const CPAD = { 43: [55, 58, 62], 41: [53, 57, 60], 39: [51, 55, 58], 38: [50, 54, 57] };
+  const MOTIF = [[0, 1], [-1, 0.5], [0, 0.5], [-3, 1]];   // Abstand zu b' (70), Länge in Vierteln
+  function carolScore(t0) {
+    for (let bar = 0; bar < CBARS; bar++) {
+      const tb = t0 + bar * CBAR, r = CBASS[bar % 4], stage = Math.floor(bar / 8);
+      // Motiv: Harfe + Glockenspiel, ab Stufe 3 zusätzlich eine Terz darüber
+      let t = tb;
+      MOTIF.forEach(([d, l], i) => {
+        X.pluck(70 + d, t, 0.11, 1.2); X.glock(82 + d, t, stage ? 0.03 : 0.022);
+        if (stage >= 2) { const up = [74, 72, 74, 70][i]; X.pluck(up, t, 0.07, 1); X.glock(up + 12, t, 0.02); }
+        t += l * CQ;
+      });
+      if (stage >= 1) {   // Bass und Streicher
+        X.pluck(r, tb, 0.17, 1.6); X.pluck(r + 12, tb + 2 * CQ, 0.07, 1);
+        X.strings(CPAD[r], tb, CBAR, stage >= 2 ? 0.02 : 0.013, stage >= 2 ? 0.08 : 0.3);
+      }
+      if (stage >= 2) {   // Pauke auf 1, leises Ticken auf jedem Schlag
+        X.timp(r < 40 ? r + 12 : r, tb, 0.17, 0.8);
+        for (let b = 0; b < 3; b++) X.pluck(96, tb + b * CQ, b ? 0.025 : 0.04, 0.25);
+      }
+      if (stage >= 3) {   // absteigende Linie in Bläsern und Chor, dazu Schellen
+        const line = [79, 77, 75, 74, 67, 65, 63, 62][bar % 8];
+        X.brass([line], tb, CBAR * 0.95, 0.026);
+        X.choir([line - 12, CPAD[r][1]], tb, CBAR, 0.06, 0.1);
+        X.sleigh(tb + CQ, 0.3); X.sleigh(tb + 2 * CQ, 0.3);
+      }
+    }
   }
 
   // ---- Weihnachts-Tusch bei der Siegerehrung (wenn kein eigener Siegersong gewählt ist) ----
@@ -443,6 +488,8 @@ const XmasMusic = (function () {
   Sound.startMusic = function (kind = 'question', fixed) {
     const song = (this.SONGS[kind] || [])[Number.isInteger(fixed) ? fixed : 0];
     if (kind === 'lobby' && song && song.xmas && Pre.lobby && this.on && this.ctx) { this.stopMusic(); playBuf(Pre.lobby, true); return; }
+    // Fragen: „Carol of the Bells“ von vorn, bei langen Fragen Schleife über die zweite Hälfte
+    if (kind === 'question' && Pre.question && this.on && this.ctx) { this.stopMusic(); playBuf(Pre.question, true, 0, CLOOP * CBAR, CBARS * CBAR); return; }
     return origStart(kind, fixed);
   };
   // im Hintergrund berechnen, kurz nachdem die Seite geladen ist
