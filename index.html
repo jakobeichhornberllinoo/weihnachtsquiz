@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e5a36">
+<title>Tutoriums-Quiz – Weihnachten</title>
+<!-- ?v= nach jeder Änderung hochzählen, damit Browser nicht die alte Version aus dem Cache nehmen -->
+<link rel="stylesheet" href="style.css?v=20">
+<!-- Weihnachtsversion: überschreibt nur das Aussehen -->
+<link rel="stylesheet" href="weihnachten.css?v=3">
+<link rel="stylesheet" href="weihnachten-intro.css?v=3">
+</head>
+<body>
+<div id="offline">Verbindung unterbrochen – wird wiederhergestellt …</div>
+<div id="app"><div class="loading">Lädt …</div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<canvas id="confetti"></canvas>
+<script src="config.js?v=22"></script>
+<script src="app.js?v=22"></script>
+<script src="weihnachten.js?v=2"></script>
+<!-- Weihnachtsversion: Jingle Bells (Warteraum) und Intro nach „Start“; Test ohne Raum: index.html?introtest -->
+<script src="weihnachten-intro.js?v=10"></script>
+</body>
+</html>
